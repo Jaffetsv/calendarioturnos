@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#07090e">
+<meta name="description" content="Sistema de consulta de horarios laborales descontinuado permanentemente.">
+<title>410 | Servicio descontinuado</title>
+<style>
+:root{--bg:#07090e;--red:#ff365b;--cyan:#55dfff;--text:#edf0f7;--muted:#9aa5b7}
+*{box-sizing:border-box}html{min-height:100%;background:var(--bg)}body{margin:0;min-height:100vh;color:var(--text);font-family:system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:hidden}
+body:before{content:"";position:fixed;inset:0;background:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);background-size:38px 38px;mask-image:radial-gradient(ellipse,black,transparent 85%);pointer-events:none}
+body:after{content:"";position:fixed;left:50%;top:12%;transform:translateX(-50%);width:min(80vw,450px);height:450px;background:#e51b4b;filter:blur(145px);opacity:.17;pointer-events:none}
+main{position:relative;z-index:1;max-width:800px;min-height:100vh;margin:auto;padding:70px 20px 55px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.status{display:inline-flex;align-items:center;gap:10px;padding:10px 17px;border:1px solid #75283a;border-radius:40px;background:#2a101a;color:#ff8196;font:700 11px monospace;letter-spacing:2px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--red);box-shadow:0 0 14px var(--red);animation:blink 1.5s infinite}
+.error{margin:28px 0 5px;font-size:clamp(100px,23vw,190px);font-weight:900;letter-spacing:-.075em;line-height:1;color:transparent;-webkit-text-stroke:2px var(--red);text-shadow:0 0 70px #ff365b65;animation:glitch 7s infinite}
+h1{font-size:clamp(29px,6vw,53px);line-height:1.13;letter-spacing:-1.8px;margin:12px 0 22px;font-weight:900}h1 span{display:block;color:var(--red);text-shadow:0 0 25px #ff365b65}
+.description{max-width:520px;font-size:15px;line-height:1.85;color:var(--muted);margin:0}
+.terminal{width:100%;max-width:530px;margin-top:35px;text-align:left;background:#0d111a;border:1px solid #303746;border-radius:12px;overflow:hidden;box-shadow:0 15px 55px #0007}
+.terminal-header{display:flex;align-items:center;gap:7px;padding:13px 17px;background:#151b26;border-bottom:1px solid #303746}.circle{width:9px;height:9px;border-radius:50%;background:#4a5261}.circle:first-child{background:#ff5f57}.circle:nth-child(2){background:#febc2e}.circle:nth-child(3){background:#28c840}.terminal-title{margin-left:auto;font:11px monospace;color:#7e899c}
+.terminal-body{padding:22px;font:12px/2.3 ui-monospace,SFMono-Regular,Consolas,monospace;color:#aeb8ca}.terminal-line{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #ffffff09}.terminal-line span:last-child{text-align:right}.red{color:#ff5875}.green{color:#78d5a8}.prompt{color:#7d8ba3}.cursor{display:inline-block;width:7px;height:14px;background:var(--red);vertical-align:middle;animation:blink 1s steps(1) infinite}
+.recommendation{width:100%;max-width:530px;margin-top:28px;padding:26px 22px;background:linear-gradient(145deg,#121a23,#0b1018);border:1px solid #334453;border-radius:12px;box-shadow:0 0 35px #00eaff0b}.recommendation-label{color:var(--cyan);font:700 11px monospace;letter-spacing:2px}.recommendation h2{color:#e8faff;font-size:27px;letter-spacing:3px;text-shadow:0 0 18px #00eaff88;margin:17px 0}.recommendation p{color:#aab6c6;font-size:14px;line-height:1.8;margin:0}.recommendation .final-warning{margin-top:22px;padding-top:18px;border-top:1px solid #34404c;color:#ff7189}
+.closing{margin-top:35px;color:#c0c7d4;font-size:14px;font-style:italic}footer{margin-top:35px;color:#657084;font:10px/2 monospace;letter-spacing:2px}
+@keyframes blink{50%{opacity:.15}}@keyframes glitch{0%,92%,96%,100%{transform:translateX(0);filter:none}93%{transform:translateX(-3px);filter:drop-shadow(4px 0 #00eaff)}94%{transform:translateX(4px);filter:drop-shadow(-4px 0 #ff365b)}95%{transform:translateX(-2px)}}
+@media(max-width:480px){main{padding:50px 16px 35px}.terminal-body{padding:16px;font-size:10px}.status{letter-spacing:1px}.recommendation{padding:23px 16px}footer{letter-spacing:1px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+<div class="status"><span class="dot" aria-hidden="true"></span>SISTEMA DESCONECTADO</div>
+<div class="error" aria-label="Código 410">410</div>
+<h1>FUERA DE SERVICIO <span>PERMANENTEMENTE.</span></h1>
+<p class="description">El sistema de consulta de horarios laborales ha sido eliminado de forma permanente.<br><br>Todos sus servicios han sido descontinuados. Esta plataforma no volverá a funcionar ni recibirá mantenimiento, soporte o actualizaciones.</p>
+<section class="terminal" aria-label="Estado del sistema">
+<div class="terminal-header"><span class="circle"></span><span class="circle"></span><span class="circle"></span><span class="terminal-title">system-status.log</span></div>
+<div class="terminal-body">
+<div><span class="prompt">$</span> system.status --check</div>
+<div class="terminal-line"><span>Servicio</span><span class="red">DESCONTINUADO</span></div>
+<div class="terminal-line"><span>Consulta de turnos</span><span class="red">OFFLINE</span></div>
+<div class="terminal-line"><span>Actualizaciones</span><span class="red">DESHABILITADAS</span></div>
+<div class="terminal-line"><span>Soporte técnico</span><span class="red">FINALIZADO</span></div>
+<div class="terminal-line"><span>Restauración</span><span class="red">NO PREVISTA</span></div>
+<div style="margin-top:16px"><span class="prompt">&gt;</span> <span class="green">Proceso de cierre completado.</span></div>
+<div><span class="prompt">&gt;</span> Fin del servicio. <span class="cursor" aria-hidden="true"></span></div>
+</div>
+</section>
+<section class="recommendation" aria-label="Alternativa recomendada">
+<div class="recommendation-label">ALTERNATIVA RECOMENDADA</div>
+<h2>SHIFTER PRO</h2>
+<p>Para continuar gestionando y consultando horarios y turnos laborales, se recomienda adquirir la aplicación Shifter Pro para uso personal.</p>
+<p class="final-warning">Este sistema ha sido retirado definitivamente. No existe una fecha de reactivación ni se contempla su restablecimiento.</p>
+</section>
+<p class="closing">«El servicio cumplió su propósito. Su ciclo ha terminado».</p>
+<footer>END OF SERVICE · ERROR 410 GONE<br>CONEXIÓN FINALIZADA · SIN FECHA DE REGRESO</footer>
+</main>
+</body>
+</html>

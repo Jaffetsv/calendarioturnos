@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://ojouaamtwblluhjkijlq.supabase.co; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Recuperar turnos | Shifter Pro</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;background:#f4f6f8;color:#162736;font:16px/1.45 system-ui,sans-serif}
+  main{max-width:900px;margin:auto;padding:28px 16px} h1{font-size:1.6rem;margin:0} h2{font-size:1.1rem}
+  form,.controls{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin-block:16px}
+  label{display:grid;gap:4px;font-weight:600} input,button,select,.file-label{font:inherit;padding:9px;border-radius:5px;border:1px solid #a9b7c1;background:white;color:inherit;max-width:100%}
+  button,.file-label{cursor:pointer} button[type=submit]{background:#176044;color:white} button:disabled{opacity:.55}
+  .file-label:focus-within{outline:2px solid #164a91} .file-label input{position:absolute;opacity:0;width:1px;height:1px}
+  [hidden]{display:none!important} #status{color:#284a63} table{width:100%;border-collapse:collapse;font-size:.92rem}
+  th,td{text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid #d2dae0;overflow-wrap:anywhere} th{background:#e8eef0}
+  @media(max-width:560px){form label,form button{width:100%}main{padding:18px 10px}td,th{padding:5px}}
+</style>
+<main>
+  <h1>Recuperar turnos</h1>
+  <p>Consulta la copia de Shifter Pro con la misma cuenta de nube del teléfono. Esta página solo lee los calendarios.</p>
+  <form id="login" method="dialog">
+    <label>Correo de la cuenta<input id="email" type="email" autocomplete="username" required></label>
+    <label>Contraseña<input id="password" type="password" autocomplete="current-password" required></label>
+    <button id="consult" type="submit">Consultar mi copia</button>
+  </form>
+  <label class="file-label" style="display:inline-block">Abrir respaldo JSON local<input id="file" type="file" accept=".json,application/json"></label>
+  <p id="status" role="status" aria-live="polite"></p>
+  <section id="result" hidden>
+    <h2>Turnos guardados</h2>
+    <p id="summary"></p>
+    <div class="controls">
+      <label>Mes<select id="month"></select></label>
+      <label>Perfil<select id="profile"></select></label>
+      <button id="download" type="button">Descargar respaldo de todos los meses</button>
+    </div>
+    <p id="count"></p>
+    <table><thead><tr><th>Día</th><th>Perfil</th><th>Turno</th><th>Horario y nota</th></tr></thead><tbody id="days"></tbody></table>
+  </section>
+</main>
+<script>
+'use strict';
+const project = 'https://ojouaamtwblluhjkijlq.supabase.co';
+const publicKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9qb3VhYW10d2JsbHVoamtpamxxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzA1MTU3ODcsImV4cCI6MjA4NjA5MTc4N30.CYfCdnNZyMa8PZJEfgE-E4dZ80FEftmYcPHBwPqbkkg';
+const el = id => document.getElementById(id);
+const monthLabel = value => new Intl.DateTimeFormat('es-SV', {month:'long',year:'numeric'})
+  .format(new Date(Number(value.slice(0,4)), Number(value.slice(5))-1, 1));
+let snapshot, entries, months;
+
+function readSchedules(state){
+  if(!state?.users || typeof state.users !== 'object' || Array.isArray(state.users))
+    throw new Error('El contenido no es un respaldo del calendario de Shifter Pro.');
+  const rows = [];
+  for(const [name,user] of Object.entries(state.users)){
+    for(const [date,info] of Object.entries(user?.data || {})){
+      const parts = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(date);
+      if(!parts || !info || typeof info !== 'object') continue;
+      const [,year,m,d] = parts;
+      const day = Number(d);
+      if(+m < 1 || +m > 12 || day < 1 || day > new Date(+year,+m,0).getDate()) continue;
+      const mixed = info.mode === 'mixto';
+      const label = key => String(user.config?.[key]?.label || key || '');
+      const shift = mixed ? [label(info.t),label(info.b)].filter(Boolean).join(' + ') : label(info.s || info.shift);
+      const time = (a,b) => [a,b].filter(Boolean).join('–');
+      const hours = mixed ? [time(info.tInTop,info.tOutTop),time(info.tInBottom,info.tOutBottom)].filter(Boolean).join(' / ') : time(info.tIn,info.tOut);
+      const note = info.n || [info.noteTop,info.noteBottom].filter(Boolean).join(' / ') || info.note || '';
+      rows.push({month:year+'-'+m.padStart(2,'0'),day,name,shift,detail:[hours,note].filter(Boolean).join(' · ')});
+    }
+  }
+  return rows.sort((a,b)=>a.month.localeCompare(b.month) || a.day-b.day || a.name.localeCompare(b.name,'es'));
+}
+
+function showState(state,source){
+  entries = readSchedules(state);
+  snapshot = state;
+  months = [...new Set(entries.map(row=>row.month))];
+  el('result').hidden = false;
+  el('status').textContent = source;
+  const dec = entries.filter(row=>row.month === '2026-12').length;
+  el('summary').textContent = entries.length
+    ? entries.length+' días registrados por perfil entre '+monthLabel(months[0])+' y '+monthLabel(months.at(-1))+'. Diciembre de 2026: '+dec+'.'
+    : 'La copia contiene cero días guardados en los perfiles.';
+  el('month').replaceChildren(...months.map(value=>new Option(monthLabel(value),value)));
+  if(months.length) el('month').value = dec ? '2026-12' : months.at(-1);
+  updateProfiles();
+}
+function updateProfiles(){
+  const names = new Set(entries.filter(row=>row.month === el('month').value).map(row=>row.name));
+  el('profile').replaceChildren(new Option('Todos los perfiles',''), ...Array.from(names).sort().map(name=>new Option(name,name)));
+  renderDays();
+}
+function renderDays(){
+  const rows = entries.filter(row=>row.month === el('month').value && (!el('profile').value || row.name === el('profile').value));
+  el('count').textContent = rows.length+' registros en la selección.';
+  const fragment = document.createDocumentFragment();
+  for(const row of rows){
+    const tr = document.createElement('tr');
+    for(const value of [row.day,row.name,row.shift,row.detail]){
+      const td = document.createElement('td'); td.textContent = value; tr.append(td);
+    }
+    fragment.append(tr);
+  }
+  el('days').replaceChildren(fragment);
+}
+el('month').onchange = updateProfiles;
+el('profile').onchange = renderDays;
+
+function busy(on){
+  for(const id of ['consult','email','password','file']) el(id).disabled = on;
+}
+function begin(){
+  busy(true);
+  snapshot = null;
+  el('result').hidden = true;
+  el('days').replaceChildren();
+  el('status').textContent = 'Consultando…';
+}
+el('login').onsubmit = async event => {
+  event.preventDefault();
+  const email = el('email').value.trim(), password = el('password').value;
+  el('password').value = '';
+  begin();
+  try{
+    const login = await fetch(project+'/auth/v1/token?grant_type=password',{
+      method:'POST',headers:{apikey:publicKey,'Content-Type':'application/json'},
+      body:JSON.stringify({email,password}),cache:'no-store',credentials:'omit',redirect:'error'
+    });
+    if(!login.ok) throw new Error(login.status===400 || login.status===401 ? 'La nube no aceptó el correo o la contraseña.' : 'La nube no pudo iniciar la sesión (HTTP '+login.status+').');
+    const session = await login.json();
+    if(!session.user?.id || !session.access_token) throw new Error('La cuenta no devolvió una sesión válida.');
+    const url = new URL('/rest/v1/shifter_state',project);
+    url.search = new URLSearchParams({select:'data,updated_at',user_id:'eq.'+session.user.id,limit:'1'});
+    const response = await fetch(url,{
+      headers:{apikey:publicKey,Authorization:'Bearer '+session.access_token},
+      cache:'no-store',credentials:'omit',redirect:'error'
+    });
+    if(!response.ok) throw new Error('No se pudo consultar la copia (HTTP '+response.status+').');
+    const rows = await response.json();
+    if(!rows.length) throw new Error('La consulta no encontró una copia visible para esta cuenta.');
+    const updated = rows[0].updated_at;
+    showState(rows[0].data, 'Copia de la nube'+(updated ? ' del '+new Date(updated).toLocaleString('es-SV') : '')+'.');
+  }catch(error){
+    el('status').textContent = error instanceof TypeError ? 'No se pudo conectar con el proyecto de Supabase. Revisa la conexión y que el proyecto esté activo.' : error.message;
+  }finally{busy(false);}
+};
+el('file').onchange = async () => {
+  const file = el('file').files[0];
+  if(!file) return;
+  begin();
+  try{
+    const state = JSON.parse(await file.text());
+    showState(state,'Respaldo local abierto.');
+  }catch(error){el('status').textContent = error.message;}
+  finally{el('file').value = ''; busy(false);}
+};
+el('download').onclick = () => {
+  if(!snapshot) return;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot)],{type:'application/json'}));
+  const link = document.createElement('a');
+  link.href=url; link.download='shifter-calendario-'+new Date().toISOString().slice(0,10)+'.json';
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),10000);
+  el('status').textContent = 'Respaldo completo preparado para descargar. Guárdalo en privado: incluye los perfiles, sus PIN y las notas.';
+};
+</script>
+</html>
