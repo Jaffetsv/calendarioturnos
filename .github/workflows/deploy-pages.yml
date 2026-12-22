@@ -30,6 +30,7 @@ jobs:
         run: |
           mkdir -p sitio
           cp index.html sitio/index.html
+          cp respaldos.js sitio/respaldos.js
           cp copias-locales.html sitio/copias-locales.html
           # Evita que GitHub Pages procese el HTML con Jekyll
           touch sitio/.nojekyll

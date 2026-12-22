@@ -16,6 +16,7 @@ if (!fs.existsSync(src)) {
 
 fs.mkdirSync(wwwDir, { recursive: true });
 fs.copyFileSync(src, dest);
+fs.copyFileSync(path.join(repoRoot, 'respaldos.js'), path.join(wwwDir, 'respaldos.js'));
 
 const kb = (fs.statSync(dest).size / 1024).toFixed(0);
 console.log(`App copiada -> apk/www/index.html (${kb} KB)`);

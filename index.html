@@ -2483,6 +2483,16 @@
       <button onclick="closeHistoryModal()" class="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 text-xl flex-shrink-0" aria-label="Cerrar">✕</button>
     </div>
     <div class="p-4 md:p-5 overflow-y-auto space-y-5">
+      <section aria-labelledby="safetyTitle">
+        <h4 id="safetyTitle" class="font-black text-[12px] uppercase text-slate-800">Respaldos antes de borrar</h4>
+        <p class="text-[11px] text-slate-600 my-2">Últimas 30 copias en este dispositivo. La nube conserva hasta 10 versiones anteriores al subir cambios.</p>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" class="backup-card font-bold" onclick="showSafetyCopies(false)">Ver copias locales</button>
+          <button type="button" class="backup-card font-bold" onclick="showSafetyCopies(true)">Ver copias de la nube</button>
+          <button type="button" class="backup-card font-bold" onclick="showDeviceCopies()">Gestionar copias del dispositivo</button>
+        </div>
+        <div id="safetyCopies" class="space-y-2 mt-2" aria-live="polite"></div>
+      </section>
       <section>
         <div class="flex items-center justify-between gap-3 mb-3">
           <div><h4 class="font-black text-[12px] uppercase text-slate-800">Respaldos de importación</h4><p class="text-[10px] font-bold text-slate-500 mt-1">Permiten deshacer las últimas importaciones Excel.</p></div>
@@ -2746,6 +2756,7 @@
   </div>
 </div>
 
+<script src="./respaldos.js"></script>
 <script>
 // =========================================================
 // DB v23 - Versión completa y corregida
@@ -2754,8 +2765,9 @@ const ADMIN_UNIVERSAL_PIN = '120720';
 
 // Intentar cargar DB existente o crear nueva
 let db;
+let rawAtStartup=null, refuseLocalWrites=false;
 try {
-  const saved = localStorage.getItem('shifter_v23');
+  const saved = rawAtStartup=localStorage.getItem('shifter_v23');
   if (saved) {
     db = JSON.parse(saved);
   } else {
@@ -2769,6 +2781,10 @@ try {
     }
   }
 } catch (e) {
+  if(rawAtStartup!==null){
+    try{ localStorage.setItem('shifter_unreadable_'+Date.now(),rawAtStartup); }
+    catch(_e){ refuseLocalWrites=true; }
+  }
   console.log('Error cargando DB, creando nueva:', e);
   db = createDefaultDB();
 }
@@ -2942,11 +2958,8 @@ migrateLegacyShiftPropertyEntriesAllUsers();
 // una versión que además programa el push; esta función conserva el guardado
 // simple para quien sólo necesita persistir (por ejemplo la bitácora).
 function saveDBQuiet(){
-  try {
-    localStorage.setItem('shifter_v23', JSON.stringify(db));
-  } catch (e) {
-    console.error('Error guardando DB:', e);
-  }
+  if(refuseLocalWrites) throw Error('Se conservó el archivo original ilegible. No se puede sustituir sin respaldo.');
+  localStorage.setItem('shifter_v23', JSON.stringify(db));
 }
 
 function saveDB(){
@@ -3383,18 +3396,166 @@ function restoreImportSnapshot(snapshot, options = {}){
     addActivityLog('restore','Importación restaurada',`${MONTHS[snapshot.target.monthIndex0]} ${snapshot.target.year}`,{backupId:snapshot.id},'success');
   }
 }
-function restoreImportBackup(id){
+async function restoreImportBackup(id){
   const snapshot = getImportBackups().find(b => b.id === id);
   if(!snapshot) return alert('El respaldo ya no está disponible.');
   const label = `${MONTHS[snapshot.target.monthIndex0]} ${snapshot.target.year}`;
   if(!confirm(`¿Restaurar el estado anterior a la importación de ${label}?\n\nEsto deshará esa importación para los perfiles incluidos en el respaldo.`)) return;
   try{
+    if (!await protectCalendar('Restaurar importación')) return;
     restoreImportSnapshot(snapshot);
     renderHistoryModal();
     alert(`Respaldo de ${label} restaurado correctamente.`);
   }catch(e){ console.error(e); alert(`No se pudo restaurar: ${e.message}`); }
 }
+function safetyScope(){ return sbUser?.id || 'local'; }
+async function protectCalendar(reason){
+  try{
+    if(refuseLocalWrites) throw Error('El almacenamiento local está protegido.');
+    const scope=safetyScope(), raw=JSON.stringify(db);
+    const backup=ShifterBackups.make(reason,JSON.parse(raw));
+    backup.archive=localStorage.getItem(SHIFTER_ACTIVITY_ARCHIVE_KEY);
+    backup.legacy=localStorage.getItem(SHIFTER_ACTIVITY_KEY);
+    await ShifterBackups.local(scope,backup);
+    if(scope!==safetyScope() || raw!==JSON.stringify(db))
+      throw Error('El calendario cambió durante la copia. Vuelve a intentarlo.');
+    return true;
+  }catch(e){
+    alert('Operación cancelada antes de modificar los datos. No se pudo confirmar el respaldo: '+(e.message||e));
+    return false;
+  }
+}
+function authorizeSafety(){
+  if(!isAdminUser()){ alert('Selecciona ADMIN para gestionar respaldos de todos los perfiles.'); return false; }
+  return pedirPinDeUsuario('PIN de ADMIN para acceder al respaldo completo:');
+}
+async function restoreSafety(entry,scope){
+  if(scope!==safetyScope() || !authorizeSafety()) return;
+  if(!confirm('¿Reemplazar el calendario de este dispositivo por este respaldo completo? Antes se guardará el estado actual. No se subirá automáticamente.')) return;
+  const restored=ShifterBackups.bare(entry.state);
+  if(!restored.users.ADMIN) throw Error('Falta el perfil ADMIN.');
+  if(!await protectCalendar('Antes de restaurar un respaldo')) return;
+  const raw=JSON.stringify(restored);
+  localStorage.setItem('shifter_v23',raw);
+  db=JSON.parse(raw);
+  if(!db.users[db.current]) db.current='ADMIN';
+  try{
+    for(const [field,key] of [['archive',SHIFTER_ACTIVITY_ARCHIVE_KEY],['legacy',SHIFTER_ACTIVITY_KEY]]){
+      if(!Object.hasOwn(entry,field)) continue;
+      if(entry[field]===null) localStorage.removeItem(key); else localStorage.setItem(key,entry[field]);
+    }
+  }catch(e){ alert('Calendario restaurado. No se pudo escribir parte de la bitácora auxiliar. El respaldo se conserva.'); }
+  setLocalPendingPersisted(true);
+  safeInitAfterCloudReplace();
+  renderHistoryModal();
+  scheduleCloudPush();
+  toast('Respaldo restaurado en este dispositivo.');
+}
+function copyButton(label,handler){
+  const b=document.createElement('button');b.type='button';b.textContent=label;
+  b.className='mr-3 py-2 text-xs font-bold '+(label.startsWith('Eliminar')?'text-red-700':'text-blue-700');
+  b.onclick=async()=>{b.disabled=true;try{await handler();}catch(e){alert('No se completó la operación: '+(e.message||e));}finally{b.disabled=false;}};
+  return b;
+}
+const legacyCopyKeys=['shifter_v22','shifter_v21','shifter_v20'];
+async function removeDeviceCopy(kind,id,label,scope){
+  if(scope!==safetyScope() || !authorizeSafety()) return;
+  if(!confirm('¿Retirar «'+label+'» de este dispositivo? La papelera conservará solo esta copia y reemplazará la anterior. El calendario activo no cambia.')) return;
+  let entry,raw;
+  if(kind==='legacy'){
+    if(!legacyCopyKeys.includes(id)) throw Error('El calendario activo está protegido.');
+    raw=localStorage.getItem(id);if(raw===null) throw Error('Esa copia ya no existe.');entry=raw;
+  }else if(kind==='import'){
+    raw=localStorage.getItem(SHIFTER_IMPORT_BACKUP_KEY);
+    entry=JSON.parse(raw||'[]').find(x=>x.id===id);
+    if(!entry) throw Error('Esa importación ya no existe.');
+  }else if(kind!=='version') throw Error('Tipo de copia desconocido.');
+  await ShifterBackups.moveToTrash(scope,kind,id,entry);
+  if(scope!==safetyScope()) throw Error('La sesión cambió.');
+  if(kind!=='version'){
+    const key=kind==='legacy'?id:SHIFTER_IMPORT_BACKUP_KEY;
+    if(localStorage.getItem(key)!==raw) throw Error('La lista cambió; no se eliminó el original.');
+    if(kind==='legacy')localStorage.removeItem(key);
+    else localStorage.setItem(key,JSON.stringify(JSON.parse(raw).filter(x=>x.id!==id)));
+  }
+  renderHistoryModal();
+  await renderDeviceCopies(scope);
+}
+async function showDeviceCopies(){
+  if(!authorizeSafety())return;
+  try{await renderDeviceCopies(safetyScope());}catch(e){alert(e.message||e);}
+}
+async function renderDeviceCopies(scope){
+  const [versions,trash]=await Promise.all([ShifterBackups.list(scope),ShifterBackups.trashItem(scope)]);
+  if(scope!==safetyScope() || !isAdminUser())return;
+  const box=document.getElementById('safetyCopies');box.replaceChildren();
+  const add=(label,actions)=>{const el=document.createElement('div');el.className='backup-card';const p=document.createElement('p');p.textContent=label;el.append(p,...actions);box.append(el);};
+  for(const [kind,id,label] of [
+    ...versions.map(v=>['version',v.id,v.reason+' · '+new Date(v.at).toLocaleString('es-SV')]),
+    ...legacyCopyKeys.filter(k=>localStorage.getItem(k)!==null).map(k=>['legacy',k,'Calendario antiguo '+k.split('_')[1]])
+  ])add(label,[copyButton('Eliminar',()=>removeDeviceCopy(kind,id,label,scope))]);
+  if(!box.childElementCount)add('No hay copias locales guardadas para retirar.',[]);
+  if(!trash)return;
+  const trashLabel=trash.kind==='import'?'Importación '+MONTHS[trash.entry.target.monthIndex0]+' '+trash.entry.target.year:
+    trash.kind==='legacy'?trash.id:trash.entry.reason;
+  const finish=async restore=>{
+    if(scope!==safetyScope() || !authorizeSafety())return;
+    if(!restore && !confirm('¿Vaciar definitivamente la papelera? No se creará otra copia.'))return;
+    if(restore && trash.kind==='legacy'){
+      if(!legacyCopyKeys.includes(trash.id) || localStorage.getItem(trash.id)!==null)throw Error('No se sobrescribirá una versión existente.');
+      localStorage.setItem(trash.id,trash.entry);
+    }else if(restore && trash.kind==='import'){
+      const list=JSON.parse(localStorage.getItem(SHIFTER_IMPORT_BACKUP_KEY)||'[]');
+      if(!list.some(x=>x.id===trash.id)){
+        if(list.length>=MAX_IMPORT_BACKUPS)throw Error('La lista está llena. Descarga la copia de la papelera antes de retirar otra.');
+        localStorage.setItem(SHIFTER_IMPORT_BACKUP_KEY,JSON.stringify([trash.entry,...list]));
+      }
+    }
+    await ShifterBackups.finishTrash(scope,trash.token,restore && trash.kind==='version');
+    renderHistoryModal();await renderDeviceCopies(scope);
+  };
+  add('Papelera: '+trashLabel+' · '+new Date(trash.at).toLocaleString('es-SV'),[
+    copyButton('Recuperar copia',()=>finish(true)),copyButton('Descargar copia',()=>{
+      if(scope!==safetyScope() || !authorizeSafety())return;
+      const content=trash.kind==='legacy'?trash.entry:JSON.stringify(trash.entry);
+      const url=URL.createObjectURL(new Blob([content],{type:'application/json'})),a=document.createElement('a');
+      a.href=url;a.download='shifter-papelera-privada.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+    }),copyButton('Eliminar definitivamente',()=>finish(false))]);
+}
+async function showSafetyCopies(cloud){
+  const box=document.getElementById('safetyCopies'), scope=safetyScope();
+  box.replaceChildren();
+  if(!authorizeSafety()) return;
+  try{
+    if(cloud && !isCloudEnabled()) throw Error('Inicia sesión en Nube para consultar sus respaldos.');
+    const rows=cloud?(await pullFromCloud())?.data?.[ShifterBackups.historyKey] || []:await ShifterBackups.list(scope);
+    if(scope!==safetyScope() || !isAdminUser()) return;
+    box.textContent=rows.length?'':('Todavía no hay respaldos '+(cloud?'en esta cuenta.':'en este dispositivo para esta sesión.'));
+    for(const row of rows){
+      const item=document.createElement('div'),label=document.createElement('p');
+      item.className='backup-card';label.className='text-xs font-bold';
+      label.textContent=new Date(row.at).toLocaleString('es-SV')+' · '+row.reason;item.append(label);
+      for(const action of ['Restaurar','Descargar JSON']){
+        const btn=document.createElement('button');btn.type='button';btn.textContent=action;btn.className='mr-3 py-2 text-xs font-bold text-blue-700';
+        btn.onclick=async()=>{
+          try{
+            if(scope!==safetyScope() || !isAdminUser()) throw Error('Abre los respaldos con la sesión original.');
+            const entry=cloud?row:await ShifterBackups.get(scope,row.id);
+            if(action==='Restaurar') return await restoreSafety(entry,scope);
+            if(!authorizeSafety()) return;
+            const url=URL.createObjectURL(new Blob([JSON.stringify(entry.state)],{type:'application/json'}));
+            const link=document.createElement('a');link.href=url;link.download='shifter-privado-'+row.at.replace(/:/g,'-')+'.json';
+            document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+          }catch(e){ alert('No se completó la operación: '+(e.message||e)); }
+        };item.append(btn);
+      }
+      if(!cloud)item.append(copyButton('Eliminar',()=>removeDeviceCopy('version',row.id,label.textContent,scope)));
+      box.append(item);
+    }
+  }catch(e){ box.textContent='No se pudieron consultar los respaldos: '+(e.message||e); }
+}
 function openHistoryModal(){
+  document.getElementById('safetyCopies').replaceChildren();
   renderHistoryModal();
   document.getElementById('historyModal')?.classList.add('active');
   // Traer lo que hayan registrado los demás dispositivos. Sólo lee la
@@ -3588,7 +3749,7 @@ function canUndoEntry(entry){
   return false;
 }
 
-function undoActivityEntry(id){
+async function undoActivityEntry(id){
   const entries = getActivityLog();
   const entry = entries.find(e => e.id === id);
   if(!entry) return toast('Ese registro ya no está disponible');
@@ -3601,6 +3762,7 @@ function undoActivityEntry(id){
     const user = db.users[m.profile];
     if(!user) return toast(`El perfil «${m.profile}» ya no existe`);
     if(!confirm(`¿Restaurar ${formatDayKeyLong(m.day)} de ${m.profile} a como estaba antes?`)) return;
+    if (!await protectCalendar('Deshacer cambio de día')) return;
     if(m.previous) user.data[m.day] = cloneJSON(m.previous);
     else delete user.data[m.day];
     resumen = `${m.profile} · ${formatDayKeyLong(m.day)}`;
@@ -3611,6 +3773,7 @@ function undoActivityEntry(id){
     if(!user) return toast(`El perfil «${m.profile}» ya no existe`);
     const ids = Object.keys(m.beforeShifts);
     if(!confirm(`¿Revertir ${ids.length} turno(s) de ${m.profile} a su configuración anterior?`)) return;
+    if (!await protectCalendar('Deshacer turnos')) return;
     ids.forEach(sid => { user.config[sid] = cloneJSON(m.beforeShifts[sid]); });
     resumen = `${m.profile} · ${ids.join(', ')}`;
   }
@@ -3618,6 +3781,7 @@ function undoActivityEntry(id){
   else if(entry.type === 'category'){
     const ids = Object.keys(m.beforeCats);
     if(!confirm(`¿Revertir ${ids.length} categoría(s) a su estado anterior?`)) return;
+    if (!await protectCalendar('Deshacer categorías')) return;
     ids.forEach(cid => { if(db.categories[cid]) db.categories[cid] = cloneJSON(m.beforeCats[cid]); });
     resumen = ids.join(', ');
   }
@@ -3754,13 +3918,16 @@ function renderHistoryModal(){
   const nameEl = document.getElementById('historyDeviceName');
   if(nameEl) nameEl.textContent = getDeviceName();
   if(backupBox){
-    const backups = getImportBackups();
-    backupBox.innerHTML = backups.length ? backups.map(b => {
-      const date = new Date(b.createdAt);
-      const when = Number.isNaN(date.getTime()) ? b.createdAt : date.toLocaleString('es-SV',{dateStyle:'short',timeStyle:'short'});
-      const profiles = (b.profiles || []).map(p => p.name).join(', ');
-      return `<div class="backup-card"><div class="flex items-start justify-between gap-3"><div><div class="text-[11px] font-black text-sky-950">${MONTHS[b.target.monthIndex0]} ${b.target.year}</div><div class="mt-1 text-[9px] font-bold text-sky-800">${escapeHTML(when)} · ${escapeHTML(profiles || 'Sin perfiles')}</div></div><button onclick="restoreImportBackup('${escapeHTML(b.id)}')" class="px-3 py-2 rounded-xl bg-sky-700 text-white text-[9px] font-black uppercase">Restaurar</button></div></div>`;
-    }).join('') : '<div class="rounded-2xl border border-dashed border-slate-300 p-5 text-center text-[10px] font-bold text-slate-500">Los respaldos se crearán automáticamente antes de importar.</div>';
+    const backups=getImportBackups();
+    backupBox.replaceChildren();
+    if(!backups.length)backupBox.textContent='Los respaldos se crearán automáticamente antes de importar.';
+    for(const b of backups){
+      const title=MONTHS[b.target.monthIndex0]+' '+b.target.year+' · '+new Date(b.createdAt).toLocaleString('es-SV');
+      const item=document.createElement('div');item.className='backup-card';
+      const text=document.createElement('p');text.textContent=title+' · '+(b.profiles||[]).map(p=>p.name).join(', ');
+      item.append(text,copyButton('Restaurar',()=>restoreImportBackup(b.id)),copyButton('Eliminar',()=>removeDeviceCopy('import',b.id,title,safetyScope())));
+      backupBox.append(item);
+    }
   }
 }
 // Renombrar este dispositivo. El nombre es lo que verá el usuario en los
@@ -3799,12 +3966,13 @@ function pedirPinDeUsuario(motivo){
   return false;
 }
 
-function clearActivityLog(){
+async function clearActivityLog(){
   // Vaciar la bitácora es irreversible y además se propaga a los demás
   // dispositivos, así que va detrás del PIN como las otras acciones
   // destructivas (eliminar perfiles, bloquear edición).
   if(!pedirPinDeUsuario(`Ingresa el PIN de «${db.current}» para vaciar la bitácora:`)) return;
   if(!confirm('¿Vaciar la bitácora de actividad?\n\nSe borrará también el historial antiguo archivado, y se vaciará en los demás dispositivos al sincronizar. Los respaldos de importación se conservarán.')) return;
+  if (!await protectCalendar('Vaciar bitácora')) return;
   const borrados = ensureActivityStore().length + getActivityArchive().length;
 
   // La marca se pone ANTES de registrar el vaciado, para que el registro que
@@ -6123,11 +6291,12 @@ function copyShift(key){
   setPasteMode(false);
 }
 
-function pasteTo(key){
+async function pasteTo(key){
   const user = db.users[db.current]; if(!user) return;
   const src = clipboardDayData || clipboardShiftOnly;
   if(!src) return;
   const previous = cloneJSON(user.data[key] || null);
+  if (previous && !await protectCalendar('Pegar sobre un día')) return;
   user.data[key] = deepCopy(src);
   saveDB();
   addActivityLog('day-paste','Turno pegado',`${db.current} · ${formatDayKeyLong(key)}`,{previous,next:user.data[key],day:key,profile:db.current},'success');
@@ -6309,10 +6478,11 @@ if(btnOpenTurnPicker){
   }
 });
 
-function saveDay(){
+async function saveDay(){
   const user = db.users[db.current];
   if (!user) return;
   const previousDayData = cloneJSON(user.data[activeKey] || null);
+  const editedKey=activeKey;
 
   let data;
 
@@ -6398,6 +6568,8 @@ function saveDay(){
   }
 
   if (activePhotoData) data.photoData = activePhotoData;
+  if (previousDayData && !await protectCalendar('Modificar día')) return;
+  if(activeKey!==editedKey || db.users[db.current]!==user) return;
   user.data[activeKey] = data;
   try { if (window._setTurnArea) window._setTurnArea(false); } catch(e) {}
   closeModal();
@@ -6512,7 +6684,7 @@ function renderSettings(){
   loadCategoriesSelect();
 }
 
-function saveShiftSettings(){
+async function saveShiftSettings(){
   if(!isEditMode()) return alert("Activa modo edición.");
   
   const user = db.users[db.current];
@@ -6521,6 +6693,7 @@ function saveShiftSettings(){
   const SHIFTS = user.config;
   
   const propagate = document.getElementById('propagateShiftEdits').checked;
+  if (!await protectCalendar('Modificar turnos')) return;
   const oldConfig = JSON.parse(JSON.stringify(SHIFTS));
   
   Object.keys(SHIFTS).forEach(id => {
@@ -6621,7 +6794,7 @@ function saveShiftSettings(){
   toast(shiftChanges.length ? `Turnos actualizados · ${shiftChanges.length} cambio(s)` : 'Sin cambios que guardar');
 }
 
-function deleteShift(id){
+async function deleteShift(id){
   if(!isEditMode()) return alert("Activa modo edición.");
   
   // No permitir eliminar turnos base importantes
@@ -6641,6 +6814,7 @@ function deleteShift(id){
   
   if(!confirm(`¿Eliminar turno "${id}"?`)) return;
 
+  if (!await protectCalendar('Eliminar turno')) return;
   const removed = cloneJSON(user.config[id] || {});
   delete user.config[id];
   addActivityLog('shift-config','Turno eliminado',`${db.current}: se eliminó «${removed.label || id}».`,{profile:db.current, shift:id, removed},'warning');
@@ -6787,7 +6961,7 @@ function addNewCategory(){
   toast(`Categoría «${name}» agregada`);
 }
 
-function deleteCategory(cid){
+async function deleteCategory(cid){
   if(!isEditMode()) return alert("Activa modo edición.");
   
   // Verificar si la categoría está en uso
@@ -6799,6 +6973,7 @@ function deleteCategory(cid){
   
   if(!confirm(`¿Eliminar categoría "${db.categories[cid].name}"?`)) return;
 
+  if (!await protectCalendar('Eliminar categoría')) return;
   const removedCat = cloneJSON(db.categories[cid]);
   delete db.categories[cid];
   addActivityLog('category','Categoría eliminada',`Se eliminó «${removedCat.name || cid}».`,{cid, removed:removedCat},'warning');
@@ -6809,9 +6984,10 @@ function deleteCategory(cid){
   toast(`Categoría «${removedCat.name || cid}» eliminada`);
 }
 
-function saveCategories(){
+async function saveCategories(){
   if(!isEditMode()) return alert("Activa modo edición.");
 
+  if (!await protectCalendar('Modificar categorías')) return;
   const beforeCats = cloneJSON(db.categories);
 
   Object.keys(db.categories).forEach(cid => {
@@ -6907,7 +7083,7 @@ function addLocality(){
   alert("Localidad agregada.");
 }
 
-function deleteLocality(idx){
+async function deleteLocality(idx){
   if(!isEditMode()) return alert("Activa modo edición.");
   
   const loc = db.localities[idx];
@@ -6928,12 +7104,13 @@ function deleteLocality(idx){
   
   if(!confirm(`¿Eliminar localidad "${loc}"?`)) return;
   
+  if (!await protectCalendar('Eliminar localidad')) return;
   db.localities.splice(idx, 1);
   saveDB();
   renderLocalities();
 }
 
-function saveLocalities(){
+async function saveLocalities(){
   if(!isEditMode()) return alert("Activa modo edición.");
   
   const oldList = [...db.localities];
@@ -6968,6 +7145,7 @@ function saveLocalities(){
     }
   }
   
+  if (!await protectCalendar('Modificar localidades')) return;
   db.localities = Array.from(new Set(newList.map(x => String(x).trim()).filter(Boolean)));
   
   // Aplicar cambios de nombre
@@ -7105,11 +7283,12 @@ function addNewHoliday(){
   toast(`Asueto «${name}» agregado`);
 }
 
-function deleteHoliday(k){
+async function deleteHoliday(k){
   if(!isEditMode()) return alert("Activa modo edición.");
   
   if(!confirm(`¿Eliminar asueto del ${k}?`)) return;
 
+  if (!await protectCalendar('Eliminar asueto')) return;
   const removedHol = cloneJSON(db.holidays[k] || {});
   delete db.holidays[k];
   addActivityLog('holiday','Asueto eliminado',`${k} · «${removedHol.name || ''}»`,{key:k, removed:removedHol},'warning');
@@ -7119,9 +7298,10 @@ function deleteHoliday(k){
   toast('Asueto eliminado');
 }
 
-function saveHolidays(){
+async function saveHolidays(){
   if(!isEditMode()) return alert("Activa modo edición.");
   
+  if (!await protectCalendar('Modificar asuetos')) return;
   const beforeHolidays = cloneJSON(db.holidays || {});
   const newHolidays = {};
   const keys = Object.keys(db.holidays);
@@ -7170,7 +7350,7 @@ function saveHolidays(){
 // =========================================================
 // PIN Functions
 // =========================================================
-function savePinOnly(){
+async function savePinOnly(){
   if(!isEditMode()) return alert("Activa modo edición.");
   
   const user = db.users[db.current];
@@ -7182,6 +7362,7 @@ function savePinOnly(){
   if(!p || p.length !== 4 || isNaN(p)) return alert("PIN inválido (debe ser 4 dígitos).");
   if(p !== c) return alert("PIN no coincide.");
   
+  if (!await protectCalendar('Cambiar PIN')) return;
   user.pin = p;
   document.getElementById('changePinInput').value = '';
   document.getElementById('confirmPinInput').value = '';
@@ -7193,7 +7374,7 @@ function savePinOnly(){
 // Profiles Modal Functions - CORREGIDO: Nombres visibles
 // =========================================================
 
-function deleteAllProfilesExceptAdmin(){
+async function deleteAllProfilesExceptAdmin(){
   // Acción administrativa: requiere PIN universal o PIN de ADMIN
   const p = prompt("CONFIRMACIÓN: Ingresa PIN de ADMIN (o PIN universal) para eliminar TODOS los perfiles y dejar solo ADMIN:");
   const adminPin = db.users?.ADMIN?.pin;
@@ -7203,6 +7384,7 @@ function deleteAllProfilesExceptAdmin(){
 
   if(!confirm("Esto eliminará TODOS los perfiles excepto ADMIN. ¿Deseas continuar?")) return;
 
+  if (!await protectCalendar('Eliminar perfiles')) return;
   const keep = 'ADMIN';
   const keys = Object.keys(db.users || {});
   keys.forEach(k => {
@@ -7354,12 +7536,13 @@ function setCurrentProfile(u){
   closeProfilesModal();
 }
 
-function deleteProfile(u){
+async function deleteProfile(u){
   if(!isEditMode()) return alert("Activa modo edición.");
   if(u === 'ADMIN') return alert("No se puede eliminar el perfil ADMIN.");
   
   if(!confirm(`¿Eliminar perfil "${u}"? Se perderá su calendario.`)) return;
   
+  if (!await protectCalendar('Eliminar perfil')) return;
   const daysCount = Object.keys(db.users[u]?.data || {}).length;
   delete db.users[u];
   if(db.current === u) db.current = 'ADMIN';
@@ -7374,7 +7557,7 @@ function deleteProfile(u){
   toast(`Perfil «${u}» eliminado`);
 }
 
-function saveProfileEdits(u){
+async function saveProfileEdits(u){
   if(!isEditMode()) return alert("Activa modo edición.");
   
   const user = db.users[u];
@@ -7385,6 +7568,7 @@ function saveProfileEdits(u){
 
   if(!pin || pin.length !== 4 || isNaN(pin)) return alert("PIN inválido (4 dígitos).");
 
+  if (!await protectCalendar('Modificar perfil')) return;
   const profChanges = [];
   if(String(user.pin || '') !== String(pin)) profChanges.push({ field:'PIN', from:'••••', to:'••••', text:'PIN modificado' });
   if(String(user.locality || '') !== String(loc)) profChanges.push({ field:'Localidad', from:String(user.locality || '(vacío)'), to:loc, text:`Localidad: ${user.locality || '(vacío)'} → ${loc}` });
@@ -7466,12 +7650,13 @@ function detectDuplicateProfiles(){
   }).join('');
 }
 
-function mergeProfiles(source, target){
+async function mergeProfiles(source, target){
   if(!source || !target) return alert("Selecciona origen y destino.");
   if(source === target) return alert("El origen y destino no pueden ser el mismo perfil.");
   if(!db.users[source] || !db.users[target]) return alert("Uno de los perfiles no existe.");
   if(!confirm(`¿Fusionar "${source}" → "${target}"?\n\nLos días de "${source}" se copiarán a "${target}" donde no haya turno asignado.\nLuego "${source}" será eliminado.`)) return;
 
+  if (!await protectCalendar('Fusionar perfiles')) return;
   const srcData = db.users[source].data || {};
   const tgtData = db.users[target].data || {};
 
@@ -8379,10 +8564,11 @@ function isPracticallyEmptyForOCRImport(info){
   return isEffectivelyEmptyDayData(info);
 }
 
-function applyOCRResults(){
+async function applyOCRResults(){
   const selected = ocrDetectedShifts.filter(x => x.selected !== false);
   if(selected.length === 0) return alert('No hay días seleccionados para aplicar.');
 
+  if (!await protectCalendar('Importar imagen')) return;
   const year  = parseInt(document.getElementById('imgImportYear').value, 10);
   const month = parseInt(document.getElementById('imgImportMonth').value, 10) + 1;
   const shift = document.getElementById('imgImportShift')?.value || 'CENA';
@@ -8839,7 +9025,7 @@ async function analyzeImportFile(){
 
 
 
-function runImportSelected(){
+async function runImportSelected(){
   if(!importContext) return alert('Primero analiza el archivo.');
   let target;
   try{ target=getSelectedImportTarget(); }catch(e){ return alert(e.message); }
@@ -8858,9 +9044,10 @@ function runImportSelected(){
   const message=`CONFIRMACIÓN DE IMPORTACIÓN\n\nDestino autoritativo: ${MONTHS[target.monthIndex0]} ${target.year}\nModo: ${mode==='replace'?'REEMPLAZAR DÍAS PRESENTES':'COMBINAR SOLO VACÍOS'}\nPerfiles: ${plan.resolvedNames.join(', ')}\nCeldas a escribir: ${plan.writable}.${overwrite}${partial}${ignored}${invalid}\n\nLa fecha detectada en el Excel NO cambiará este destino. ¿Continuar?`;
   if(!confirm(message)) return;
 
+  if (!await protectCalendar('Importar calendario')) return;
   const snapshot=captureImportSnapshot(target,plan.resolvedNames);
   const backupStored=persistImportBackup(snapshot);
-  if(!backupStored && plan.overwriteCount>0 && !confirm('No fue posible guardar el respaldo automático por falta de espacio local. ¿Continuar sin respaldo?')) return;
+  if(!backupStored && plan.overwriteCount>0) return alert('Importación cancelada: no se pudo guardar el respaldo mensual.');
 
   setImportBusy(true,'Aplicando importación…');
   let written=0,cleared=0,mergeSkipped=0,invalidCodes=0;
@@ -9489,26 +9676,27 @@ function hasMeaningfulLocalData(snapshot){
   }
 }
 
-function applyCloudDb(newDb, {clearRemotePending=true, cloudTS=null} = {}){
+async function applyCloudDb(newDb, {clearRemotePending=true, cloudTS=null} = {}){
   // La bitácora NUNCA se reemplaza, se fusiona: aunque el usuario elija
   // "usar la versión de la nube" para los datos, el registro de lo que pasó
   // en este dispositivo tiene que seguir ahí. Se calcula antes de pisar `db`.
   // Del vaciado gana la marca más reciente de los dos lados, y esa marca
   // descarta todo lo anterior a ella: así un vaciado hecho aquí no lo deshace
   // la nube, ni al revés.
-  const corte = maxCorte(getActivityClearedAt(), newDb && newDb._activityClearedAt);
+  const clean=ShifterBackups.bare(newDb || db);
+  if(!await protectCalendar('Antes de aplicar datos de la nube')) throw Error('Descarga cancelada.');
+  const corte = maxCorte(getActivityClearedAt(), clean._activityClearedAt);
   const mergedActivity = mergeActivityLogs(ensureActivityStore(), (newDb && newDb._activity) || [], corte);
-  db = JSON.parse(JSON.stringify(newDb || db));
-  db._activity = mergedActivity;
-  if(corte) db._activityClearedAt = corte;
+  const applied=JSON.parse(JSON.stringify(clean));
+  applied._activity = mergedActivity;
+  if(corte) applied._activityClearedAt = corte;
   // Alinear _meta con el TS reconocido para que al recargar local === nube
   if(cloudTS){
-    db._meta = db._meta || {};
-    db._meta.updated_at = cloudTS;
-    db._meta.device_id  = getDeviceId();
-    saveLastAckCloudTS(cloudTS);
+    applied._meta = {...applied._meta,updated_at:cloudTS,device_id:getDeviceId()};
   }
-  _origSaveDB();
+  localStorage.setItem('shifter_v23',JSON.stringify(applied));
+  db=applied;
+  if(cloudTS) saveLastAckCloudTS(cloudTS);
   safeInitAfterCloudReplace();
   lastSyncTime = new Date();
   if(clearRemotePending){
@@ -9793,6 +9981,8 @@ async function mergeRemoteActivityIntoLocal(){
   // El vaciado remoto también cuenta: si otro dispositivo vació después que
   // este, su marca manda y aquí se descarta lo anterior a ella.
   const corte = maxCorte(getActivityClearedAt(), data && data.corte);
+  if(corte && corte!==getActivityClearedAt() && !await protectCalendar('Aplicar vaciado remoto de bitácora'))
+    throw Error('No se aplicó el vaciado remoto.');
   if(corte) db._activityClearedAt = corte;
 
   if(!remote.length) return 0;
@@ -9808,20 +9998,34 @@ async function mergeRemoteActivityIntoLocal(){
 
 async function pushToCloud(){
   if(!isCloudEnabled()) throw new Error("No hay sesión en la nube.");
-  // Si la lectura falla se sube igual: no poder consultar el historial remoto
-  // no debe impedir guardar los datos del calendario.
-  try{ await mergeRemoteActivityIntoLocal(); }
-  catch(e){ console.warn('No se pudo fusionar la bitácora remota antes de subir:', e); }
-  // Un solo timestamp para _meta Y para la columna → nunca quedan desfasados
-  const now = new Date().toISOString();
-  db._meta = db._meta || {};
-  db._meta.updated_at = now;
-  db._meta.device_id  = getDeviceId();
-  const payload = { user_id: sbUser.id, data: db, updated_at: now };
-  const {error} = await sb
-    .from('shifter_state')
-    .upsert(payload, { onConflict: 'user_id' });
+  const account=sbUser.id, row=await pullFromCloud();
+  if(sbUser?.id!==account) throw Error('La sesión cambió; subida cancelada.');
+  const remote=row?.data;
+  if(row && !remote?.users) throw Error('No se pudo respaldar el calendario remoto. No se ha reemplazado.');
+  const corte=maxCorte(getActivityClearedAt(),remote?._activityClearedAt);
+  if(corte && corte!==getActivityClearedAt() && !await protectCalendar('Aplicar vaciado remoto al subir'))
+    throw Error('Subida cancelada para preservar el historial.');
+  const activity=ensureActivityStore(), before=JSON.stringify(db);
+  const next={...db,_activity:mergeActivityLogs(activity,remote?._activity || [],corte)};
+  if(corte) next._activityClearedAt=corte;
+  const now = new Date(Math.max(Date.now(),(Date.parse(row?.updated_at)||0)+1)).toISOString();
+  next._meta={...db._meta,updated_at:now,device_id:getDeviceId()};
+  const data=ShifterBackups.cloudPayload(remote,next);
+  const table=sb.from('shifter_state');
+  // Version and backup are written atomically. A stale tab must not erase another writer's version.
+  let query;
+  if(row){
+    query=table.update({data,updated_at:now}).eq('user_id',account);
+    query=row.updated_at==null?query.is('updated_at',null):query.eq('updated_at',row.updated_at);
+  }else query=table.insert({user_id:account,data,updated_at:now});
+  const {data:written,error}=await query.select('updated_at').maybeSingle();
   if(error) throw error;
+  if(!written) throw Error('Otro dispositivo cambió la nube. Consulta la versión actual y vuelve a intentar.');
+  if(sbUser?.id!==account || JSON.stringify(db)!==before){
+    throw Error('Se subió la versión respaldada. Hay cambios posteriores que siguen pendientes.');
+  }
+  db._activity=next._activity; db._meta=next._meta;
+  if(corte) db._activityClearedAt=corte;
   saveLastAckCloudTS(now);      // guardar string exacto
   setLocalPendingPersisted(false);
   _origSaveDB();                 // persistir db con _meta actualizado sin re-disparar push
@@ -9841,7 +10045,7 @@ function mergeSmartPull(cloudDb, localDb){
       return y < curY || (y === curY && m < curM);
     }
 
-    const merged = JSON.parse(JSON.stringify(cloudDb || localDb));
+    const merged = JSON.parse(JSON.stringify(ShifterBackups.bare(cloudDb || localDb)));
     if(!merged.users) merged.users = {};
     // Bitácora: unión de ambos lados, nunca uno u otro, respetando el
     // vaciado más reciente de los dos.
@@ -9915,9 +10119,9 @@ async function smartInitialSync(){
         const choice = await openSyncDecisionModal();
         if(choice === 'merge'){
           const mergedDb = mergeSmartPull(row.data, localDbSnapshot);
-          applyCloudDb(mergedDb, {cloudTS: cloudInternalTS});
+          await applyCloudDb(mergedDb, {cloudTS: cloudInternalTS});
         }else if(choice === 'cloud'){
-          applyCloudDb(row.data, {cloudTS: cloudInternalTS});
+          await applyCloudDb(row.data, {cloudTS: cloudInternalTS});
         }else{
           saveLastAckCloudTS(cloudInternalTS);
           localCloudUploadPending = true;
@@ -9926,16 +10130,16 @@ async function smartInitialSync(){
 
       }else if(firstSync && !localHasData){
         // Primera vez, local vacío → aplicar nube directamente sin preguntar
-        applyCloudDb(row.data, {cloudTS: cloudInternalTS});
+        await applyCloudDb(row.data, {cloudTS: cloudInternalTS});
 
       }else if(cloudIsNew && hasPending){
         // Conflicto real: nube cambió Y hay cambios locales → preguntar
         const choice = await openSyncDecisionModal();
         if(choice === 'merge'){
           const mergedDb = mergeSmartPull(row.data, localDbSnapshot);
-          applyCloudDb(mergedDb, {cloudTS: cloudInternalTS});
+          await applyCloudDb(mergedDb, {cloudTS: cloudInternalTS});
         }else if(choice === 'cloud'){
-          applyCloudDb(row.data, {cloudTS: cloudInternalTS});
+          await applyCloudDb(row.data, {cloudTS: cloudInternalTS});
         }else{
           saveLastAckCloudTS(cloudInternalTS);
           localCloudUploadPending = true;
@@ -9977,9 +10181,11 @@ function safeInitAfterCloudReplace(){
   // Cuando llega desde nube, puede faltar algo por migraciones; reusar funciones de compatibilidad existentes.
   try{
     // Re-crear selects y re-render
-    populateUserSelect();
+    updateUserDropdown();
+    updateUserInitial();
     render();
-    updateSummary();
+    renderSummaryCategories();
+    calcSummary();
     renderSettings();
     renderCategories();
     renderLocalities();
@@ -10013,7 +10219,7 @@ async function pullFromCloudUI(){
     const row = await pullFromCloud();
     if(!row){ return alert("No hay datos en la nube aún."); }
     if(!confirm("Esto reemplazará tus datos locales por los de la nube. ¿Continuar?")) return;
-    applyCloudDb(row.data || db, {cloudTS: row.updated_at});
+    await applyCloudDb(row.data || db, {cloudTS: row.updated_at});
     alert("Datos de la nube aplicados.");
   }catch(e){
     alert("Error: " + (e.message||e));
@@ -10182,7 +10388,7 @@ async function useCloudVersionFromBanner(){
     const row = lastRemotePayload || await pullFromCloud();
     if(!row) return;
     const cloudInternalTS = row.data?._meta?.updated_at || row.updated_at || '';
-    applyCloudDb(row.data || db, {cloudTS: cloudInternalTS});
+    await applyCloudDb(row.data || db, {cloudTS: cloudInternalTS});
     remoteConflictPending = false;
     lastRemotePayload = null;
     toast && toast('✓ Se aplicó la versión de la nube');
@@ -10201,7 +10407,7 @@ async function mergeRemoteFromBanner(){
     const cloudInternalTS = row.data?._meta?.updated_at || row.updated_at || '';
     const localDbSnapshot = JSON.parse(JSON.stringify(db));
     const mergedDb = mergeSmartPull(row.data, localDbSnapshot);
-    applyCloudDb(mergedDb, {cloudTS: cloudInternalTS});
+    await applyCloudDb(mergedDb, {cloudTS: cloudInternalTS});
     remoteConflictPending = false;
     lastRemotePayload = null;
     toast && toast('✓ Datos fusionados correctamente');
@@ -10275,6 +10481,8 @@ async function confirmUploadLocalChanges(){
     if(typeof toast === 'function') toast('Cambios enviados a la nube');
   }catch(e){
     console.warn('confirmUploadLocalChanges error:', e);
+    alert('No se confirmó la sincronización: '+(e.message||e));
+    showLocalUploadBanner();
     updateSyncStatusUI('error');
   }
 }
@@ -10353,7 +10561,7 @@ function openManualSyncModal(){
         const cloudInternalTS = row.data?._meta?.updated_at || row.updated_at || '';
         const snap = JSON.parse(JSON.stringify(db));
         const merged = mergeSmartPull(row.data, snap);
-        applyCloudDb(merged, {cloudTS: cloudInternalTS});
+        await applyCloudDb(merged, {cloudTS: cloudInternalTS});
         toast('✓ Datos traídos y fusionados desde la nube');
       }catch(e){ toast('❌ Error al traer: '+(e.message||e)); }
     };
