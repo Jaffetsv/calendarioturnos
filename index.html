@@ -1319,7 +1319,7 @@
       -webkit-box-orient:vertical;
     }
     /* Una sola línea: se recorta con puntos suspensivos al final */
-    .day-cell.note-1 .note-text,
+    .calendar-grid:not(.detailed-sched) .note-text,
     .calendar-grid.tight .day-cell .note-text{
       --nl:1;
       white-space:nowrap!important;
@@ -1345,10 +1345,14 @@
     }
 
     /* Notas de día mixto: mismo tratamiento */
-    .day-cell .mixto-top-note,
-    .day-cell .mixto-bottom-note{
-      font-size:var(--cell-note-size,10px)!important;
-      line-height:1.15!important;
+    .day-cell .mixed-part{
+      display:flex; flex:1 1 0; min-height:0; flex-direction:column;
+      align-items:stretch; justify-content:center; gap:1px;
+    }
+    .day-cell .mixed-part .note-text{
+      --cell-note-size:var(--mixed-note-size,10px);
+      --cell-note-pad-y:var(--mixed-note-pad-y,1px);
+      white-space:nowrap!important; display:block; text-overflow:ellipsis;
     }
 
     /* =======================================================
@@ -1615,6 +1619,12 @@
       box-shadow:0 1px 2px rgba(15,23,42,.045);
     }
     .pref-row:hover{ border-color:#cfdcef; }
+    .note-size-pref{display:grid;grid-template-columns:minmax(0,1fr) 78px;gap:4px 16px;cursor:default}
+    .note-size-pref label{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+    .note-size-pref output{font:700 12px system-ui;color:#1d4ed8;font-variant-numeric:tabular-nums}
+    #view-settings #prefNoteScale{width:100%;height:32px;padding:0!important;border:0!important;accent-color:#2563eb;cursor:pointer}
+    .note-size-example{grid-column:2;grid-row:1 / 3;display:grid;align-items:end;height:52px;background:#e4edf4;border-radius:6px;padding-bottom:4px}
+    .note-size-example span{margin-inline:var(--cell-note-margin);padding:var(--cell-note-pad-y) 0;background:#fff;color:#334155;border-radius:6px;text-align:center;font-size:var(--cell-note-size);line-height:1.24;font-weight:800;box-shadow:0 1px 2px #0f172a26}
     .pref-title{ font-size:12.5px; font-weight:1000; color:#1e293b; }
     .pref-sub{ font-size:10.5px; font-weight:700; color:#8695a8; margin-top:3px; line-height:1.35; }
     /* Interruptor tipo switch */
@@ -2152,6 +2162,11 @@
       <h3 class="text-[14px] font-black text-gray-600 uppercase mb-4">🖌️ Apariencia del calendario</h3>
 
       <div class="space-y-3">
+        <div class="pref-row note-size-pref">
+          <label class="pref-title" for="prefNoteScale">Tamaño del recuadro de notas <output id="noteScaleValue" for="prefNoteScale">100 %</output></label>
+          <input type="range" id="prefNoteScale" min="80" max="160" step="10" value="100" oninput="updateNotePreview(this.value)" onchange="setDisplayPref('noteScale', this.value)">
+          <div class="note-size-example" id="noteSizeExample" aria-hidden="true"><span>14–22</span></div>
+        </div>
         <label class="pref-row">
           <div>
             <div class="pref-title">Horario detallado</div>
@@ -4972,20 +4987,29 @@ function showConfigTab(tab){
 const DISPLAY_PREFS_KEY = 'shifter_v24_display_prefs';
 // Por defecto el horario va compacto en una sola línea ("6–14"); quien quiera
 // el formato completo activa "detailedSchedule".
-const DISPLAY_PREFS_DEFAULT = { detailedSchedule:false, hideLibreNote:false, highlightWeekend:false };
+const DISPLAY_PREFS_DEFAULT = { detailedSchedule:false, hideLibreNote:false, highlightWeekend:false, noteScale:100 };
+
+function validNoteScale(value){
+  const n=Number(value);
+  return Number.isFinite(n) && n>=80 && n<=160 ? Math.round(n/10)*10 : 100;
+}
 
 function getDisplayPrefs(){
-  return { ...DISPLAY_PREFS_DEFAULT, ...safeParseJSON(localStorage.getItem(DISPLAY_PREFS_KEY), {}) };
+  const prefs={ ...DISPLAY_PREFS_DEFAULT, ...safeParseJSON(localStorage.getItem(DISPLAY_PREFS_KEY), {}) };
+  prefs.noteScale=validNoteScale(prefs.noteScale);
+  return prefs;
 }
 function setDisplayPref(key, value){
   const prefs = getDisplayPrefs();
-  prefs[key] = !!value;
+  prefs[key] = key==='noteScale' ? validNoteScale(value) : !!value;
   try{ localStorage.setItem(DISPLAY_PREFS_KEY, JSON.stringify(prefs)); }catch(_e){}
   applyDisplayPrefs();
   render();
 }
 function syncDisplayPrefsUI(){
   const prefs = getDisplayPrefs();
+  document.getElementById('prefNoteScale').value=prefs.noteScale;
+  updateNotePreview(prefs.noteScale);
   const map = {
     detailedSchedule:'prefDetailedSchedule',
     hideLibreNote:'prefHideLibreNote',
@@ -5231,11 +5255,8 @@ function fitCalendarToViewport(){
   const longestLabel = getLongestVisibleShiftLabel();
   const widthCap = Math.max(8, (cellW - 10) / Math.max(2, longestLabel * 0.78));
   d.style.setProperty('--cell-label-size', Math.min(lerp(11, 15.5), widthCap).toFixed(1) + 'px');
-  d.style.setProperty('--cell-note-size',   lerp(8.5,  11.5) + 'px');
+  setNoteBoxMetrics(d, activeDisplayPrefs.noteScale, t, rowHeight);
   d.style.setProperty('--cell-daynum-size', lerp(9.5,  12)   + 'px');
-  d.style.setProperty('--cell-note-pad-y',  lerp(1.5,  4)    + 'px');
-  d.style.setProperty('--cell-note-pad-x',  lerp(4,    7)    + 'px');
-  d.style.setProperty('--cell-note-margin', lerp(2.5,  5)    + 'px');
   d.style.setProperty('--cell-gap',         lerp(1.5,  5)    + 'px');
   d.style.setProperty('--cell-pad-top',     lerp(11,   16)   + 'px');
   d.style.setProperty('--cell-pad-bottom',  lerp(2,    6)    + 'px');
@@ -5309,25 +5330,36 @@ function scheduleSummaryFit(){
 window.addEventListener('resize', scheduleSummaryFit);
 window.addEventListener('orientationchange', scheduleSummaryFit);
 
-// Por defecto el horario va en UNA línea (formato compacto "6–14"). Se
-// reduce el tamaño sólo si hiciera falta para que quepa sin cortarse.
-// En "horario detallado" no se toca (puede usar dos líneas).
+function setNoteBoxMetrics(el,percent,t,rowHeight){
+  const scale=percent/100, px=(key,n)=>el.style.setProperty(key,n.toFixed(1)+'px');
+  const size=Math.min((8.5+3*t)*scale, Math.max(8,rowHeight*.26));
+  const padY=Math.min((1.5+2.5*t)*scale, rowHeight*.08);
+  px('--cell-note-size',size);
+  px('--cell-note-pad-y',padY);
+  px('--cell-note-pad-x',Math.max(1,(4+3*t)/scale));
+  px('--cell-note-margin',Math.max(1,(2.5+2.5*t)*(2-scale)));
+  px('--mixed-note-size',Math.min(size,Math.max(7,(rowHeight-25)*.22)));
+  px('--mixed-note-pad-y',Math.min(padY,Math.max(0,(rowHeight-60)*.04)));
+}
+function updateNotePreview(value){
+  const percent=validNoteScale(value);
+  document.getElementById('noteScaleValue').textContent=percent+' %';
+  document.getElementById('prefNoteScale').setAttribute('aria-valuetext',percent+' %');
+  setNoteBoxMetrics(document.getElementById('noteSizeExample'),percent,.65,101);
+}
+// Ajustar sólo los horarios compactos que desbordan, nunca el resto del mes.
 function fitNotesOneLine(){
   const grid = document.getElementById('calendar');
-  if(!grid || grid.classList.contains('detailed-sched')) return;
-
-  const d = document.documentElement;
-  const notes = Array.from(grid.querySelectorAll('.day-cell .note-text'));
-  if(!notes.length) return;
-
-  let size = parseFloat(getComputedStyle(d).getPropertyValue('--cell-note-size')) || 10;
-  let guard = 0;
-  while(guard++ < 14 && size > 7){
-    const overflow = notes.some(n => n.scrollWidth > n.clientWidth + 1);
-    if(!overflow) break;
-    size = Math.max(7, size - 0.5);
-    d.style.setProperty('--cell-note-size', size.toFixed(1) + 'px');
-  }
+  if(!grid) return;
+  const notes=grid.querySelectorAll('.note-text[data-fit]');
+  notes.forEach(n=>n.style.removeProperty('--cell-note-size'));
+  if(grid.classList.contains('detailed-sched'))return;
+  notes.forEach(n=>{
+    if(!n.clientWidth || n.scrollWidth<=n.clientWidth+1)return;
+    const css=getComputedStyle(n), padding=parseFloat(css.paddingLeft)+parseFloat(css.paddingRight);
+    const ratio=(n.clientWidth-padding)/(n.scrollWidth-padding);
+    n.style.setProperty('--cell-note-size',Math.max(7,Math.floor(parseFloat(css.fontSize)*ratio*10)/10)+'px');
+  });
 }
 
 // Cuántas líneas de nota caben. En modo compacto (por defecto) es 1; sólo
@@ -5484,17 +5516,9 @@ let suppressClickUntil = 0;
       const topShift = SHIFTS[info.t] || {color: 'L', label: 'L'};
       const bottomShift = SHIFTS[info.b] || {color: 'L', label: 'L'};
 
-      cell.innerHTML = `
-        <div class="shift-label mixto-half ${shiftBgClass(topShift.color)}" style="${shiftBgStyle(topShift.color)}">${escapeHTML(topShift.label)}</div>
-        <div class="shift-label mixto-half ${shiftBgClass(bottomShift.color)}" style="${shiftBgStyle(bottomShift.color)}">${escapeHTML(bottomShift.label)}</div>
-      `;
-
-      if (info.noteTop) {
-        cell.innerHTML += `<div class="mixto-top-note">${escapeHTML(info.noteTop)}</div>`;
-      }
-      if (info.noteBottom) {
-        cell.innerHTML += `<div class="mixto-bottom-note">${escapeHTML(info.noteBottom)}</div>`;
-      }
+      cell.innerHTML = [[topShift,info.noteTop],[bottomShift,info.noteBottom]].map(([part,note])=>
+        `<div class="mixed-part"><div class="shift-label mixto-half ${shiftBgClass(part.color)}" style="${shiftBgStyle(part.color)}">${escapeHTML(part.label)}</div>`+
+        (note?`<div class="note-text">${escapeHTML(note)}</div>`:'')+'</div>').join('');
     } else {
       const shift = SHIFTS[info.s] || {color: 'L', label: 'L'};
       let noteText = (info.n || '').toString().trim();
@@ -5503,7 +5527,8 @@ let suppressClickUntil = 0;
       cell.innerHTML = `<div class="day-bg" style="background:${shiftToHex(shift.color)};"></div>`;
       cell.innerHTML += `<div class="shift-label">${escapeHTML(shift.label)}</div>`;
       if (noteText) {
-        cell.innerHTML += `<div class="note-text">${escapeHTML(noteText)}</div>`;
+        const fit=/^(?:\d{1,2}(?::\d{2})?\s*[–-]\s*\d{1,2}(?::\d{2})?|LIBRE)$/i.test(noteText);
+        cell.innerHTML += `<div class="note-text"${fit?' data-fit':''}>${escapeHTML(noteText)}</div>`;
       }
     }
   } else {
