@@ -1289,42 +1289,29 @@
       padding:0 3px!important;
     }
 
-    .day-cell .note-text{
-      /* El alto se fija a un número EXACTO de líneas. Antes se reservaban
-         siempre 2 y, cuando la celda no daba para tanto, la segunda quedaba
-         cortada por la mitad y se veía desordenada. */
+    .day-cell .note-text, .note-size-example .note-text{
       --nl: var(--cell-note-lines, 1);
-      --nlh: 1.24;
       font-size:var(--cell-note-size,11px)!important;
-      line-height:var(--nlh)!important;
+      line-height:1.24!important;
       padding:var(--cell-note-pad-y,3px) var(--cell-note-pad-x,6px)!important;
       margin:0 var(--cell-note-margin,4px)!important;
       width:calc(100% - 2*var(--cell-note-margin,4px))!important;
-      height:auto!important;
-      max-height:calc(
-        var(--cell-note-size,11px) * var(--nlh) * var(--nl)
-        + var(--cell-note-pad-y,3px) * 2 + 2px
-      )!important;
+      box-sizing:border-box;
+      height:var(--cell-note-height,22px)!important;
       flex:0 0 auto;
       overflow:hidden!important;
-      /* Nunca partir una palabra a la mitad (evita "LIBR/E"), pero sí
-         permitir el salto natural en el guion: "06:00-" / "14:00". */
-      word-break:normal!important;
-      overflow-wrap:normal!important;
-      hyphens:none!important;
-      white-space:normal!important;
       text-align:center!important;
+      display:flex; align-items:center;
+    }
+    .note-text .note-body{
+      width:100%; min-width:0; overflow:hidden; overflow-wrap:anywhere;
+      white-space:pre-line; word-break:normal;
       display:-webkit-box;
       -webkit-line-clamp:var(--nl);
       -webkit-box-orient:vertical;
     }
-    /* Una sola línea: se recorta con puntos suspensivos al final */
-    .calendar-grid:not(.detailed-sched) .note-text,
-    .calendar-grid.tight .day-cell .note-text{
-      --nl:1;
-      white-space:nowrap!important;
-      display:block!important;
-      text-overflow:ellipsis!important;
+    .calendar-grid:not(.detailed-sched) .note-text[data-fit] .note-body{
+      white-space:nowrap; display:block; text-overflow:ellipsis;
     }
     .day-cell .shift-label{
       white-space:nowrap!important;
@@ -1352,7 +1339,8 @@
     .day-cell .mixed-part .note-text{
       --cell-note-size:var(--mixed-note-size,10px);
       --cell-note-pad-y:var(--mixed-note-pad-y,1px);
-      white-space:nowrap!important; display:block; text-overflow:ellipsis;
+      --cell-note-height:var(--mixed-note-height,16px);
+      --nl:var(--mixed-note-lines,1);
     }
 
     /* =======================================================
@@ -1619,12 +1607,12 @@
       box-shadow:0 1px 2px rgba(15,23,42,.045);
     }
     .pref-row:hover{ border-color:#cfdcef; }
-    .note-size-pref{display:grid;grid-template-columns:minmax(0,1fr) 78px;gap:4px 16px;cursor:default}
+    .note-size-pref{display:grid;grid-template-columns:minmax(0,1fr) 88px;gap:4px 16px;cursor:default}
     .note-size-pref label{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
     .note-size-pref output{font:700 12px system-ui;color:#1d4ed8;font-variant-numeric:tabular-nums}
-    #view-settings #prefNoteScale{width:100%;height:32px;padding:0!important;border:0!important;accent-color:#2563eb;cursor:pointer}
-    .note-size-example{grid-column:2;grid-row:1 / 3;display:grid;align-items:end;height:52px;background:#e4edf4;border-radius:6px;padding-bottom:4px}
-    .note-size-example span{margin-inline:var(--cell-note-margin);padding:var(--cell-note-pad-y) 0;background:#fff;color:#334155;border-radius:6px;text-align:center;font-size:var(--cell-note-size);line-height:1.24;font-weight:800;box-shadow:0 1px 2px #0f172a26}
+    #view-settings .note-size-pref input[type=range]{width:100%;height:32px;padding:0!important;border:0!important;accent-color:#2563eb;cursor:pointer}
+    .note-size-example{grid-column:2;grid-row:1 / 5;display:grid;align-items:end;height:104px;background:#e4edf4;border-radius:6px;padding-bottom:4px}
+    .note-size-example .note-text{background:#fff;color:#334155;border:0!important;border-radius:6px;font-weight:800;box-shadow:0 1px 2px #0f172a26!important}
     .pref-title{ font-size:12.5px; font-weight:1000; color:#1e293b; }
     .pref-sub{ font-size:10.5px; font-weight:700; color:#8695a8; margin-top:3px; line-height:1.35; }
     /* Interruptor tipo switch */
@@ -2163,9 +2151,11 @@
 
       <div class="space-y-3">
         <div class="pref-row note-size-pref">
-          <label class="pref-title" for="prefNoteScale">Tamaño del recuadro de notas <output id="noteScaleValue" for="prefNoteScale">100 %</output></label>
-          <input type="range" id="prefNoteScale" min="80" max="160" step="10" value="100" oninput="updateNotePreview(this.value)" onchange="setDisplayPref('noteScale', this.value)">
-          <div class="note-size-example" id="noteSizeExample" aria-hidden="true"><span>14–22</span></div>
+          <label class="pref-title" for="prefNoteHeight">Altura del recuadro de notas <output id="noteHeightValue" for="prefNoteHeight">Compacto</output></label>
+          <input type="range" id="prefNoteHeight" min="1" max="4" step="1" value="1" oninput="updateNotePreview()" onchange="setDisplayPref('noteHeight', this.value)">
+          <label class="pref-title" for="prefNoteScale">Tamaño de la letra de las notas <output id="noteScaleValue" for="prefNoteScale">100 %</output></label>
+          <input type="range" id="prefNoteScale" min="80" max="160" step="10" value="100" oninput="updateNotePreview()" onchange="setDisplayPref('noteScale', this.value)">
+          <div class="note-size-example" id="noteSizeExample" aria-hidden="true"><div class="note-text"><span class="note-body">Entregar el informe antes del cambio de turno</span></div></div>
         </div>
         <label class="pref-row">
           <div>
@@ -4987,7 +4977,12 @@ function showConfigTab(tab){
 const DISPLAY_PREFS_KEY = 'shifter_v24_display_prefs';
 // Por defecto el horario va compacto en una sola línea ("6–14"); quien quiera
 // el formato completo activa "detailedSchedule".
-const DISPLAY_PREFS_DEFAULT = { detailedSchedule:false, hideLibreNote:false, highlightWeekend:false, noteScale:100 };
+const DISPLAY_PREFS_DEFAULT = { detailedSchedule:false, hideLibreNote:false, highlightWeekend:false, noteScale:100, noteHeight:1 };
+const NOTE_HEIGHT_LABELS=['Compacto','Medio','Alto','Máximo'];
+function validNoteHeight(value){
+  const n=Number(value);
+  return Number.isInteger(n) && n>=1 && n<=NOTE_HEIGHT_LABELS.length ? n : 1;
+}
 
 function validNoteScale(value){
   const n=Number(value);
@@ -4995,13 +4990,17 @@ function validNoteScale(value){
 }
 
 function getDisplayPrefs(){
-  const prefs={ ...DISPLAY_PREFS_DEFAULT, ...safeParseJSON(localStorage.getItem(DISPLAY_PREFS_KEY), {}) };
+  const stored=safeParseJSON(localStorage.getItem(DISPLAY_PREFS_KEY), {}) || {};
+  const prefs={ ...DISPLAY_PREFS_DEFAULT, ...stored };
   prefs.noteScale=validNoteScale(prefs.noteScale);
+  prefs.noteHeight=validNoteHeight(stored.noteHeight ?? (prefs.detailedSchedule ? 2 : 1));
   return prefs;
 }
 function setDisplayPref(key, value){
   const prefs = getDisplayPrefs();
-  prefs[key] = key==='noteScale' ? validNoteScale(value) : !!value;
+  if(key==='noteHeight') prefs.noteHeight=validNoteHeight(value);
+  else if(key==='noteScale') prefs.noteScale=validNoteScale(value);
+  else prefs[key]=!!value;
   try{ localStorage.setItem(DISPLAY_PREFS_KEY, JSON.stringify(prefs)); }catch(_e){}
   applyDisplayPrefs();
   render();
@@ -5009,7 +5008,8 @@ function setDisplayPref(key, value){
 function syncDisplayPrefsUI(){
   const prefs = getDisplayPrefs();
   document.getElementById('prefNoteScale').value=prefs.noteScale;
-  updateNotePreview(prefs.noteScale);
+  document.getElementById('prefNoteHeight').value=prefs.noteHeight;
+  updateNotePreview();
   const map = {
     detailedSchedule:'prefDetailedSchedule',
     hideLibreNote:'prefHideLibreNote',
@@ -5255,16 +5255,13 @@ function fitCalendarToViewport(){
   const longestLabel = getLongestVisibleShiftLabel();
   const widthCap = Math.max(8, (cellW - 10) / Math.max(2, longestLabel * 0.78));
   d.style.setProperty('--cell-label-size', Math.min(lerp(11, 15.5), widthCap).toFixed(1) + 'px');
-  setNoteBoxMetrics(d, activeDisplayPrefs.noteScale, t, rowHeight);
   d.style.setProperty('--cell-daynum-size', lerp(9.5,  12)   + 'px');
   d.style.setProperty('--cell-gap',         lerp(1.5,  5)    + 'px');
   d.style.setProperty('--cell-pad-top',     lerp(11,   16)   + 'px');
   d.style.setProperty('--cell-pad-bottom',  lerp(2,    6)    + 'px');
-  // Sólo en filas muy bajas se recorta la nota a una línea
-  grid.classList.toggle('tight', rowHeight < 68);
-
   fitShiftLabels();
-  fitNoteLines(rowHeight);
+  const labelHeight=parseFloat(d.style.getPropertyValue('--cell-label-size'))*1.15;
+  setNoteBoxMetrics(d,activeDisplayPrefs.noteScale,activeDisplayPrefs.noteHeight,t,rowHeight,labelHeight);
   fitNotesOneLine();
   enableCalendarSwipe();
 }
@@ -5330,22 +5327,33 @@ function scheduleSummaryFit(){
 window.addEventListener('resize', scheduleSummaryFit);
 window.addEventListener('orientationchange', scheduleSummaryFit);
 
-function setNoteBoxMetrics(el,percent,t,rowHeight){
-  const scale=percent/100, px=(key,n)=>el.style.setProperty(key,n.toFixed(1)+'px');
-  const size=Math.min((8.5+3*t)*scale, Math.max(8,rowHeight*.26));
-  const padY=Math.min((1.5+2.5*t)*scale, rowHeight*.08);
-  px('--cell-note-size',size);
-  px('--cell-note-pad-y',padY);
-  px('--cell-note-pad-x',Math.max(1,(4+3*t)/scale));
-  px('--cell-note-margin',Math.max(1,(2.5+2.5*t)*(2-scale)));
-  px('--mixed-note-size',Math.min(size,Math.max(7,(rowHeight-25)*.22)));
-  px('--mixed-note-pad-y',Math.min(padY,Math.max(0,(rowHeight-60)*.04)));
+function setNoteBoxMetrics(el,percent,level,t,rowHeight,labelHeight){
+  const px=(key,n)=>el.style.setProperty(key,n.toFixed(1)+'px');
+  const base=8.5+3*t, gap=1.5+3.5*t;
+  // Reserva el número del día, los bordes, la etiqueta del turno y, en mixtos, ambas mitades.
+  const room=rowHeight-(11+5*t)-(2+4*t)-6;
+  function fit(prefix,budget,pad){
+    const height=Math.max(1,Math.min(budget,base*1.24*(level+.6)+2*pad+1));
+    pad=Math.min(pad,Math.max(0,(height-10)/2));
+    const inner=height-2*pad;
+    const size=Math.max(1,Math.min(base*percent/100,(inner-.5)/1.24));
+    const lines=Math.max(1,Math.floor((inner-.2)/(Number(size.toFixed(1))*1.24)));
+    px(prefix+'-height',height);px(prefix+'-size',size);px(prefix+'-pad-y',pad);
+    el.style.setProperty(prefix+'-lines',String(lines));
+  }
+  px('--cell-note-pad-x',2+2*t);px('--cell-note-margin',2.5+2*t);
+  fit('--mixed-note',(room-gap)/2-labelHeight-1,1+t);
+  fit('--cell-note',room-labelHeight-gap,1.5+2.5*t);
 }
-function updateNotePreview(value){
-  const percent=validNoteScale(value);
+function updateNotePreview(){
+  const percent=validNoteScale(document.getElementById('prefNoteScale').value);
+  const height=document.getElementById('prefNoteHeight'), level=validNoteHeight(height.value);
+  const label=NOTE_HEIGHT_LABELS[level-1];
+  document.getElementById('noteHeightValue').textContent=label;
+  height.setAttribute('aria-valuetext',label);
   document.getElementById('noteScaleValue').textContent=percent+' %';
   document.getElementById('prefNoteScale').setAttribute('aria-valuetext',percent+' %');
-  setNoteBoxMetrics(document.getElementById('noteSizeExample'),percent,.65,101);
+  setNoteBoxMetrics(document.getElementById('noteSizeExample'),percent,level,.65,108,15);
 }
 // Ajustar sólo los horarios compactos que desbordan, nunca el resto del mes.
 function fitNotesOneLine(){
@@ -5355,34 +5363,11 @@ function fitNotesOneLine(){
   notes.forEach(n=>n.style.removeProperty('--cell-note-size'));
   if(grid.classList.contains('detailed-sched'))return;
   notes.forEach(n=>{
-    if(!n.clientWidth || n.scrollWidth<=n.clientWidth+1)return;
-    const css=getComputedStyle(n), padding=parseFloat(css.paddingLeft)+parseFloat(css.paddingRight);
-    const ratio=(n.clientWidth-padding)/(n.scrollWidth-padding);
+    const body=n.firstElementChild;
+    if(!body.clientWidth || body.scrollWidth<=body.clientWidth+1)return;
+    const css=getComputedStyle(n), ratio=body.clientWidth/body.scrollWidth;
     n.style.setProperty('--cell-note-size',Math.max(7,Math.floor(parseFloat(css.fontSize)*ratio*10)/10)+'px');
   });
-}
-
-// Cuántas líneas de nota caben. En modo compacto (por defecto) es 1; sólo
-// el "horario detallado" puede usar 2 cuando la fila da altura para ello.
-function fitNoteLines(rowHeight){
-  const d = document.documentElement;
-  const grid = document.getElementById('calendar');
-  const detailed = grid && grid.classList.contains('detailed-sched');
-
-  if(!detailed){
-    d.style.setProperty('--cell-note-lines', '1');
-    return;
-  }
-
-  const num = name => parseFloat(getComputedStyle(d).getPropertyValue(name)) || 0;
-  const lineH   = num('--cell-note-size') * 1.24;
-  const labelH  = num('--cell-label-size') * 1.15;
-  const usable  = rowHeight - num('--cell-pad-top') - num('--cell-pad-bottom')
-                - labelH - num('--cell-gap') - (num('--cell-note-pad-y') * 2) - 2;
-
-  let lines = Math.floor(usable / lineH);
-  lines = Math.max(1, Math.min(2, lines));
-  d.style.setProperty('--cell-note-lines', String(lines));
 }
 
 // Reduce la etiqueta de turno hasta que ninguna quede cortada.
@@ -5518,7 +5503,7 @@ let suppressClickUntil = 0;
 
       cell.innerHTML = [[topShift,info.noteTop],[bottomShift,info.noteBottom]].map(([part,note])=>
         `<div class="mixed-part"><div class="shift-label mixto-half ${shiftBgClass(part.color)}" style="${shiftBgStyle(part.color)}">${escapeHTML(part.label)}</div>`+
-        (note?`<div class="note-text">${escapeHTML(note)}</div>`:'')+'</div>').join('');
+        (note?`<div class="note-text"><span class="note-body">${escapeHTML(note)}</span></div>`:'')+'</div>').join('');
     } else {
       const shift = SHIFTS[info.s] || {color: 'L', label: 'L'};
       let noteText = (info.n || '').toString().trim();
@@ -5528,7 +5513,7 @@ let suppressClickUntil = 0;
       cell.innerHTML += `<div class="shift-label">${escapeHTML(shift.label)}</div>`;
       if (noteText) {
         const fit=/^(?:\d{1,2}(?::\d{2})?\s*[–-]\s*\d{1,2}(?::\d{2})?|LIBRE)$/i.test(noteText);
-        cell.innerHTML += `<div class="note-text"${fit?' data-fit':''}>${escapeHTML(noteText)}</div>`;
+        cell.innerHTML += `<div class="note-text"${fit?' data-fit':''}><span class="note-body">${escapeHTML(noteText)}</span></div>`;
       }
     }
   } else {
